@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>Kobo Media Updater – self-test</title>
+<pre id="out"></pre>
+<script src="csv.js"></script>
+<script>
+  const K = KoboSync, out = [];
+  let failed = 0;
+  const eq = (a, b, msg) => { const ok = JSON.stringify(a) === JSON.stringify(b); if (!ok) failed++; out.push(`${ok ? 'ok  ' : 'FAIL'} ${msg}${ok ? '' : `\n     got ${JSON.stringify(a)}\n     want ${JSON.stringify(b)}`}`); };
+
+  const survey = [
+    { type: 'start', name: 'start' },
+    { type: 'begin_group', name: 'geo', label: ['Location'] },
+    { type: 'select_one', name: 'system', $autoname: 'system', label: ['<b>Water</b> system'] },
+    { type: 'text', name: 'village', label: ['Village'] },
+    { type: 'end_group' },
+    { type: 'note', name: 'n1', label: ['Read this'] },
+    { type: 'begin_repeat', name: 'members' },
+    { type: 'text', name: 'member_name' },
+    { type: 'end_repeat' },
+    { type: 'calculate', name: 'code' },
+  ];
+  eq(K.formQuestions(survey), [
+    { name: 'system', path: 'geo/system', label: 'Water system' },
+    { name: 'village', path: 'geo/village', label: 'Village' },
+    { name: 'code', path: 'code', label: '' },
+  ], 'questions: group paths, HTML stripped from labels; notes, metadata and repeats left out');
+
+  const csv = '﻿name,label,village\r\n"S1","System 1","A"\r\nS2 ,System 2,B\r\n';
+  const subs = [
+    { _id: 1, 'geo/system': 'S1', 'geo/village': 'A' },
+    { _id: 2, 'geo/system': ' S2', 'geo/village': 'B' },
+    { _id: 3, 'geo/system': 'S3', 'geo/village': 'C' },
+    { _id: 4, 'geo/system': 'S3', 'geo/village': 'D' },
+    { _id: 5, 'geo/system': '' },
+    { _id: 6 },
+    { _id: 7, 'geo/system': 's1', 'geo/village': 'E' },
+  ];
+  const found = K.newValues(subs, csv, 'name', 'geo/system', { village: 'geo/village' });
+  eq(found.map((f) => [f.submission, f.row]), [[3, ['S3', '', 'C']], [7, ['s1', '', 'E']]],
+    'new values: trimmed exact match, first submission wins, blanks skipped, other columns filled or left empty');
+  eq(K.newValues(subs, csv, 'label', 'geo/system').length, 4, 'compares against the chosen column (S1, S2, S3, s1 are not labels)');
+  let err = ''; try { K.newValues(subs, csv, 'nope', 'geo/system'); } catch (e) { err = e.message; }
+  eq(err, 'The CSV has no column "nope".', 'missing column is an error');
+  eq(K.appendRows(csv, found.map((f) => f.row)), csv + '"S3","","C"\r\n"s1","","E"\r\n', 'appends rows, existing text unchanged (BOM kept)');
+  eq(K.appendRows('name\r\nS1', [['S2']]), 'name\r\nS1\r\n"S2"\r\n', 'adds a line break when the file does not end with one');
+  eq(K.dateQuery('2026-01-01', '2026-01-31'), { _submission_time: { $gte: '2026-01-01', $lt: '2026-02-01' } }, 'date range, "to" inclusive');
+
+  out.unshift(failed ? `${failed} FAILED` : 'ALL TESTS PASSED', '');
+  document.getElementById('out').textContent = out.join('\n');
+</script>
